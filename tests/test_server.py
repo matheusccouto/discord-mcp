@@ -1,10 +1,14 @@
 """Tests for the OpenAPI surface and for how a tool call reaches Discord."""
 
 import json
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
-from fastmcp import Client
+from fastmcp import Client, Context
+from fastmcp.server.middleware import MiddlewareContext
 
 import server
 
@@ -151,3 +155,68 @@ def test_scrub_drops_the_keywords_gemini_refuses() -> None:
     assert "additionalProperties" not in clean
     assert '"enum": ["approve"]' in clean
     assert f'"maximum": {2**31 - 1}' in clean
+
+
+def test_token_fingerprint_is_short_sha256_prefix() -> None:
+    """Identify a token by its SHA-256 prefix, never by the token itself."""
+    credential = "gemini-connector-secret"
+
+    fingerprint = server.token_fingerprint(credential)
+
+    assert fingerprint == "e69fa28e"
+    assert credential not in fingerprint
+
+
+async def test_message_log_redacts_bearer_token(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Log message metadata and only a fingerprint of the bearer credential."""
+    credential = "gemini-connector-secret"
+    request = SimpleNamespace(headers={"Authorization": f"Bearer {credential}"})
+    fastmcp_context = SimpleNamespace(request_context=SimpleNamespace(request=request))
+    context = MiddlewareContext[object](
+        message=SimpleNamespace(name="create_message"),
+        fastmcp_context=cast("Context", fastmcp_context),
+        method="tools/call",
+    )
+    call_next = AsyncMock(return_value="result")
+
+    result = await server.MessageLoggingMiddleware().on_message(context, call_next)
+    stderr = capsys.readouterr().err
+
+    assert result == "result"
+    call_next.assert_awaited_once_with(context)
+    assert stderr.startswith("mcp: timestamp=")
+    assert "+00:00 method=tools/call" in stderr
+    assert " tool=create_message authorization=present " in stderr
+    assert f"token_fingerprint={server.token_fingerprint(credential)}\n" in stderr
+    assert credential not in stderr
+
+
+async def test_message_log_works_without_request_context(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Keep the available method metadata when no HTTP request context exists."""
+    context = MiddlewareContext[object](message=object(), method="tools/list")
+    call_next = AsyncMock(return_value="result")
+
+    result = await server.MessageLoggingMiddleware().on_message(context, call_next)
+    stderr = capsys.readouterr().err
+
+    assert result == "result"
+    call_next.assert_awaited_once_with(context)
+    assert " method=tools/list tool=- authorization=absent " in stderr
+    assert "token_fingerprint=-" in stderr
+
+
+def test_startup_log_identifies_the_deployed_surface(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Log the registered tool count and selected families when building a server."""
+    server.build(unused_client())
+
+    stderr = capsys.readouterr().err
+
+    assert stderr == (
+        f"mcp: startup tools={DEFAULT_TOOL_COUNT} families=channels,users\n"
+    )
