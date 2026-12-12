@@ -13,8 +13,26 @@ import server
 if TYPE_CHECKING:
     import pytest
 
-# 50 operations under /channels and 12 under /users, less the six DENIED ones.
-TOOL_COUNT = 56
+EXPECTED_TOOLS = {
+    "list_my_guilds",
+    "list_guild_channels",
+    "get_channel",
+    "get_my_user",
+    "get_user",
+    "list_messages",
+    "get_message",
+    "list_pins",
+    "guild_search",
+    "list_message_reactions_by_emoji",
+    "create_message",
+    "update_message",
+    "delete_message",
+    "add_my_message_reaction",
+    "delete_my_message_reaction",
+    "create_thread",
+    "create_thread_from_message",
+    "join_thread",
+}
 
 
 def idle_client() -> httpx2.AsyncClient:
@@ -50,21 +68,11 @@ def test_clean_drops_the_keywords_gemini_refuses() -> None:
 
 
 async def test_serves_the_default_families() -> None:
-    """Expose channels and users, and nothing from the other families."""
+    """Expose the allowlisted tools from channels, users and guilds."""
     async with Client(server.mcp) as client:
         names = {tool.name for tool in await client.list_tools()}
 
-    assert len(names) == TOOL_COUNT
-    assert "create_message" in names
-    assert "get_guild" not in names
-
-
-async def test_leaves_the_dangerous_operations_out() -> None:
-    """Refuse the tools a message could talk the model into using against the user."""
-    async with Client(server.mcp) as client:
-        names = {tool.name for tool in await client.list_tools()}
-
-    assert not names & server.DENIED
+    assert names == EXPECTED_TOOLS
 
 
 async def test_narrower_surface_drops_the_other_family(

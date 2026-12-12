@@ -5,9 +5,9 @@ Discord's REST API as an MCP server, generated from
 
 ## Surface
 
-`/channels` and `/users`: 62 tools. Guilds, applications, webhooks and invites stay
-out. Change the families with `DISCORD_FAMILIES`, comma separated; the first segment
-of a route is its family.
+18 allowlisted tools from `/channels`, `/users` and `/guilds`. Applications,
+webhooks and invites stay out. Change the families with `DISCORD_FAMILIES`,
+comma separated; the first segment of a route is its family.
 
 ## Run
 

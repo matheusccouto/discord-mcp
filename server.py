@@ -1,6 +1,6 @@
 """Discord REST API as an MCP server.
 
-Tools come from Discord's OpenAPI spec, cut to whole path families and cleaned of the
+Tools come from Discord's OpenAPI spec, cut to an allowlist and cleaned of the
 JSON Schema keywords the Gemini connector rejects. A GitHub login guards the app, and
 nothing but discord.com is ever called.
 """
@@ -23,16 +23,28 @@ if TYPE_CHECKING:
 
 SPEC = Path(__file__).with_name("discord-openapi.json")
 API = "https://discord.com/api/v10"
-FAMILIES = "channels,users"
+FAMILIES = "channels,users,guilds"
 REJECTED = frozenset({"$schema", "additionalProperties", "$defs", "const"})
-DENIED = frozenset(
+ALLOWED = frozenset(
     {
-        "bulk_delete_messages",
-        "create_dm",
-        "delete_channel",
-        "leave_guild",
-        "set_channel_permission_overwrite",
-        "update_my_user",
+        "list_my_guilds",
+        "list_guild_channels",
+        "get_channel",
+        "get_my_user",
+        "get_user",
+        "list_messages",
+        "get_message",
+        "list_pins",
+        "guild_search",
+        "list_message_reactions_by_emoji",
+        "create_message",
+        "update_message",
+        "delete_message",
+        "add_my_message_reaction",
+        "delete_my_message_reaction",
+        "create_thread",
+        "create_thread_from_message",
+        "join_thread",
     }
 )
 INT32 = 2**31 - 1
@@ -122,7 +134,7 @@ def build(client: httpx2.AsyncClient) -> FastMCP:
             method: operation
             for method, operation in operations.items()
             if not isinstance(operation, dict)
-            or operation.get("operationId") not in DENIED
+            or operation.get("operationId") in ALLOWED
         }
         for route, operations in spec["paths"].items()
         if family(route) in keep
