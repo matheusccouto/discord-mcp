@@ -1,8 +1,9 @@
 """Discord REST API as an MCP server.
 
-Tools come from Discord's OpenAPI spec, cut to whole path families and cleaned of the
-JSON Schema keywords the Gemini connector rejects. A GitHub login guards the app, and
-nothing but discord.com is ever called.
+Tools come from Discord's OpenAPI spec, cut to an allowlist of operations an
+agent actually needs and cleaned of the JSON Schema keywords the Gemini
+connector rejects. A GitHub login guards the app, and nothing but discord.com
+is ever called.
 """
 
 from __future__ import annotations
@@ -23,16 +24,38 @@ if TYPE_CHECKING:
 
 SPEC = Path(__file__).with_name("discord-openapi.json")
 API = "https://discord.com/api/v10"
-FAMILIES = "channels,users"
 REJECTED = frozenset({"$schema", "additionalProperties", "$defs", "const"})
-DENIED = frozenset(
+# Allowlist, not denylist: only operations an agent needs to follow a
+# conversation and take part in it. Admin, invites, webhooks, permissions
+# and moderation of other people stay out. Override per deployment with
+# DISCORD_TOOLS, comma separated operationIds, so each client bot can
+# carry its own surface without a code fork.
+ALLOWED = frozenset(
     {
-        "bulk_delete_messages",
-        "create_dm",
-        "delete_channel",
-        "leave_guild",
-        "set_channel_permission_overwrite",
-        "update_my_user",
+        # Discovery and identity. list_guild_channels and guild_search come
+        # from the guilds family; without them there is no path from a
+        # guild to its channels.
+        "list_my_guilds",
+        "list_guild_channels",
+        "get_channel",
+        "get_my_user",
+        "get_user",
+        # Reading.
+        "list_messages",
+        "get_message",
+        "list_pins",
+        "guild_search",
+        "list_message_reactions_by_emoji",
+        # Writing, in practice only over what the bot itself did. The real
+        # brake is the bot role: no Manage Messages, no Mention Everyone.
+        "create_message",
+        "update_message",
+        "delete_message",
+        "add_my_message_reaction",
+        "delete_my_message_reaction",
+        "create_thread",
+        "create_thread_from_message",
+        "join_thread",
     }
 )
 INT32 = 2**31 - 1
@@ -40,11 +63,6 @@ METADATA = "/.well-known/oauth-protected-resource/mcp"
 WEEK = 7 * 24 * 60 * 60
 
 type JSON = dict[str, JSON] | list[JSON] | str | int | float | bool | None
-
-
-def family(route: str) -> str:
-    """Return the family of a route: /channels/{id}/messages belongs to channels."""
-    return route.strip("/").split("/")[0]
 
 
 def clean(schema: JSON) -> JSON:
@@ -114,18 +132,17 @@ def login() -> OwnerOnly | None:
 
 
 def build(client: httpx2.AsyncClient) -> FastMCP:
-    """Build the MCP server from the chosen families and a Discord client."""
+    """Build the MCP server from the allowlist and a Discord client."""
     spec = json.loads(SPEC.read_text())
-    keep = os.environ.get("DISCORD_FAMILIES", FAMILIES).split(",")
+    override = os.environ.get("DISCORD_TOOLS", "")
+    keep = frozenset(t.strip() for t in override.split(",") if t.strip()) or ALLOWED
     spec["paths"] = {
         route: {
             method: operation
             for method, operation in operations.items()
-            if not isinstance(operation, dict)
-            or operation.get("operationId") not in DENIED
+            if not isinstance(operation, dict) or operation.get("operationId") in keep
         }
         for route, operations in spec["paths"].items()
-        if family(route) in keep
     }
     return FastMCP.from_openapi(
         openapi_spec=spec,

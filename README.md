@@ -5,9 +5,12 @@ Discord's REST API as an MCP server, generated from
 
 ## Surface
 
-`/channels` and `/users`: 62 tools. Guilds, applications, webhooks and invites stay
-out. Change the families with `DISCORD_FAMILIES`, comma separated; the first segment
-of a route is its family.
+18 tools, allowlisted by operationId in `server.py`: discovery
+(`list_my_guilds`, `list_guild_channels`), reading messages, posting,
+editing and deleting the bot's own messages, reactions and threads. Admin,
+invites, webhooks, permissions and moderation stay out. Override per
+deployment with `DISCORD_TOOLS`, comma separated operationIds, so each
+client bot can carry its own surface.
 
 ## Run
 
@@ -42,5 +45,7 @@ it. On Vercel, leave Build Command, Install Command and Output Directory empty.
 
 ## Bot permissions
 
-View Channels, Send Messages, Read Message History, and whatever else the tools you
-use require. The bot reads exactly the channels those permissions allow.
+View Channels, Send Messages, Read Message History, Add Reactions and
+Create Public Threads. Keep Manage Messages and Mention Everyone off: two
+allowlisted tools are wider than their names with those permissions. The bot
+reads exactly the channels those permissions allow.
