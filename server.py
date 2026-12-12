@@ -1,6 +1,6 @@
 """Discord REST API as an MCP server.
 
-Tools come from Discord's OpenAPI spec, cut to whole path families and cleaned of the
+Tools come from Discord's OpenAPI spec, cut to an allowlist and cleaned of the
 JSON Schema keywords the Gemini connector rejects. A GitHub login guards the app, and
 nothing but discord.com is ever called.
 """
