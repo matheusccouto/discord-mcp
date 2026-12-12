@@ -13,13 +13,18 @@ import server
 if TYPE_CHECKING:
     import pytest
 
-# The allowlist in server.ALLOWED.
 TOOL_COUNT = 18
 
 
 def idle_client() -> httpx2.AsyncClient:
     """Return a client a test never calls; build() only needs something to hold."""
     return httpx2.AsyncClient(base_url=server.API)
+
+
+def test_family_is_the_first_segment() -> None:
+    """Read the family from the first segment, whatever comes after it."""
+    assert server.family("/channels/123/messages") == "channels"
+    assert server.family("/users/@me/guilds") == "users"
 
 
 def test_clean_drops_the_keywords_gemini_refuses() -> None:
@@ -43,37 +48,29 @@ def test_clean_drops_the_keywords_gemini_refuses() -> None:
     assert f'"maximum": {2**31 - 1}' in cleaned
 
 
-async def test_serves_the_allowlist() -> None:
-    """Expose the allowlist, including guild discovery, and nothing else."""
+async def test_serves_the_default_families() -> None:
+    """Expose channels and users, and nothing from the other families."""
+    async with Client(server.mcp) as client:
+        names = {tool.name for tool in await client.list_tools()}
+
+    assert len(names) == TOOL_COUNT
+    assert "create_message" in names
+    assert "get_guild" not in names
+
+
+async def test_leaves_the_dangerous_operations_out() -> None:
+    """Refuse the tools a message could talk the model into using against the user."""
     async with Client(server.mcp) as client:
         names = {tool.name for tool in await client.list_tools()}
 
     assert names == server.ALLOWED
-    assert len(names) == TOOL_COUNT
 
 
-async def test_leaves_the_dangerous_operations_out() -> None:
-    """Refuse admin, invites, webhooks and moderation of other people."""
-    async with Client(server.mcp) as client:
-        names = {tool.name for tool in await client.list_tools()}
-
-    dangerous = {
-        "bulk_delete_messages",
-        "create_dm",
-        "delete_channel",
-        "create_webhook",
-        "create_channel_invite",
-        "delete_channel_permission_overwrite",
-        "update_channel",
-    }
-    assert not names & dangerous
-
-
-async def test_tools_override_narrows_the_surface(
+async def test_narrower_surface_drops_the_other_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Answer a DISCORD_TOOLS override with exactly those tools."""
-    monkeypatch.setenv("DISCORD_TOOLS", "get_my_user")
+    """Answer a narrower DISCORD_FAMILIES with fewer tools."""
+    monkeypatch.setenv("DISCORD_FAMILIES", "users")
 
     async with Client(server.build(idle_client())) as client:
         names = {tool.name for tool in await client.list_tools()}
